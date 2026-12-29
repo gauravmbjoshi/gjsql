@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { PostgreSQL, sql } from '@codemirror/lang-sql';
+import { MySQL, PostgreSQL, SQLite, sql } from '@codemirror/lang-sql';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { autocompletion, closeBrackets } from '@codemirror/autocomplete';
 import { bracketMatching, defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
@@ -148,6 +148,13 @@ export const QueryEditorTab: React.FC<QueryEditorTabProps> = ({
       },
     ]);
 
+    const activeConn = useAppStore
+      .getState()
+      .connections.find((c) => c.id === connectionId);
+    const engine = activeConn?.engine ?? 'postgres';
+    const dialect =
+      engine === 'mysql' ? MySQL : engine === 'sqlite' ? SQLite : PostgreSQL;
+
     const extensions = [
       runShortcut,
       lineNumbers(),
@@ -158,7 +165,7 @@ export const QueryEditorTab: React.FC<QueryEditorTabProps> = ({
       closeBrackets(),
       autocompletion(),
       sql({
-        dialect: PostgreSQL,
+        dialect,
         schema: schemaMap,
         upperCaseKeywords: true,
       }),

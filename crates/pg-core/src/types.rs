@@ -40,17 +40,54 @@ pub struct SshTunnelConfig {
     pub key_path: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DbEngine {
+    Postgres,
+    Mysql,
+    Sqlite,
+}
+
+impl Default for DbEngine {
+    fn default() -> Self {
+        DbEngine::Postgres
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalServiceInfo {
+    pub id: String,
+    pub service_name: String,
+    pub display_name: String,
+    pub engine: DbEngine,
+    pub version: Option<String>,
+    pub status: String, // "running" | "stopped" | "unknown"
+    pub host: String,
+    pub port: u16,
+    pub default_user: String,
+    pub default_database: String,
+    pub data_dir: Option<String>,
+    pub can_control: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionProfile {
     pub id: String,
     pub name: String,
     pub group: String,
+    #[serde(default)]
+    pub engine: DbEngine,
     pub host: String,
     pub port: u16,
     pub database: String,
     pub username: String,
     pub password: String,
+    #[serde(default)]
+    pub file_path: Option<String>,
+    #[serde(default)]
+    pub service_name: Option<String>,
     #[serde(default)]
     pub ssl_mode: SslMode,
     #[serde(default)]

@@ -5,6 +5,7 @@ import type {
   ConnectionProfile,
   ConnectResponse,
   DatabaseInfo,
+  LocalServiceInfo,
   SavedQuery,
   SchemaOverview,
 } from '../types/pg';
@@ -34,11 +35,32 @@ export interface ToastMessage {
   text: string;
 }
 
+export interface PasswordPromptState {
+  connection: ConnectionProfile;
+  database?: string;
+  error?: string;
+}
+
 const LAST_SESSION_KEY = 'gjsql:lastSession';
+
+function isAuthFailure(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('password') ||
+    lower.includes('authentication failed') ||
+    lower.includes('fe_sendauth') ||
+    lower.includes('access denied for user') ||
+    lower.includes('28p01') ||
+    lower.includes('28000')
+  );
+}
 
 interface AppState {
   theme: 'dark' | 'light';
   connections: ConnectionProfile[];
+  localServices: LocalServiceInfo[];
+  loadingServices: boolean;
+  controllingService: string | null;
   savedQueries: SavedQuery[];
   activeConnectionId: string | null;
   activeDatabase: string | null;
@@ -55,6 +77,7 @@ interface AppState {
 
   showConnectionModal: boolean;
   editingConnection: ConnectionProfile | null;
+  passwordPrompt: PasswordPromptState | null;
   showCommandPalette: boolean;
   showCreateTableModal: boolean;
   createTableSchema: string;
@@ -66,12 +89,21 @@ interface AppState {
   dismissToast: (id: string) => void;
 
   loadConnections: () => Promise<void>;
+  refreshLocalServices: () => Promise<void>;
+  controlService: (serviceName: string, action: 'start' | 'stop' | 'restart') => Promise<void>;
   loadSavedQueries: () => Promise<void>;
   saveQuerySnippet: (name: string, sql: string, folder?: string) => Promise<void>;
   deleteSavedQuery: (id: string) => Promise<void>;
   saveConnection: (profile: ConnectionProfile) => Promise<ConnectionProfile>;
   deleteConnection: (id: string) => Promise<void>;
-  connectToServer: (connectionId: string, database?: string) => Promise<void>;
+  connectToServer: (
+    connectionId: string,
+    database?: string,
+    passwordOverride?: string | null,
+    savePassword?: boolean
+  ) => Promise<void>;
+  submitPasswordPrompt: (password: string, savePassword: boolean) => Promise<void>;
+  closePasswordPrompt: () => void;
   disconnectServer: (connectionId: string) => Promise<void>;
   switchDatabase: (database: string) => Promise<void>;
   refreshSchemas: () => Promise<void>;
@@ -93,6 +125,9 @@ let tabCounter = 1;
 export const useAppStore = create<AppState>((set, get) => ({
   theme: 'dark',
   connections: [],
+  localServices: [],
+  loadingServices: false,
+  controllingService: null,
   savedQueries: [],
   activeConnectionId: null,
   activeDatabase: null,
@@ -109,6 +144,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   showConnectionModal: false,
   editingConnection: null,
+  passwordPrompt: null,
   showCommandPalette: false,
   showCreateTableModal: false,
   createTableSchema: 'public',
@@ -126,7 +162,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({ toasts: [...s.toasts.slice(-3), { id, type, text }] }));
     setTimeout(() => {
       set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
-    }, 4200);
+    }, 4500);
   },
 
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
@@ -139,8 +175,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       ]);
       set({ connections: list, savedQueries });
 
+      // Discover local PostgreSQL / MySQL services and auto-register any new ones (like pgAdmin 4)
+      await get().refreshLocalServices();
+
       // Auto-restore last active session when running in native desktop mode
-      if (!get().activeConnectionId && typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+      const currentList = get().connections;
+      if (
+        !get().activeConnectionId &&
+        typeof window !== 'undefined' &&
+        '__TAURI_INTERNALS__' in window
+      ) {
         try {
           const raw = localStorage.getItem(LAST_SESSION_KEY);
           if (raw) {
@@ -148,16 +192,86 @@ export const useAppStore = create<AppState>((set, get) => ({
               connectionId?: string;
               database?: string;
             };
-            if (connectionId && list.some((c) => c.id === connectionId)) {
-              void get().connectToServer(connectionId, database).catch(() => {});
+            const target = currentList.find((c) => c.id === connectionId);
+            if (target && (target.engine === 'sqlite' || target.password)) {
+              void get().connectToServer(target.id, database).catch(() => {});
             }
           }
         } catch {
-          // ignore localStorage errors
+          // ignore
         }
       }
     } catch (e) {
       get().pushToast('error', `Failed to load connections: ${(e as Error).message}`);
+    }
+  },
+
+  refreshLocalServices: async () => {
+    set({ loadingServices: true });
+    try {
+      const services = await api.discoverLocalServices();
+      set({ localServices: services, loadingServices: false });
+
+      // Auto-register discovered local services if not already present in saved connections
+      let current = get().connections;
+      let added = false;
+      for (const svc of services) {
+        const exists = current.some(
+          (c) =>
+            c.serviceName === svc.serviceName ||
+            ((c.engine ?? 'postgres') === svc.engine &&
+              (c.host === '127.0.0.1' || c.host === 'localhost') &&
+              c.port === svc.port)
+        );
+        if (!exists) {
+          const newProfile: ConnectionProfile = {
+            id: `auto-${svc.serviceName.replace(/[^a-zA-Z0-9_-]/g, '_')}`,
+            name: svc.displayName,
+            group: 'Auto-Detected',
+            engine: svc.engine,
+            host: svc.host,
+            port: svc.port,
+            database: svc.defaultDatabase,
+            username: svc.defaultUser,
+            password: '',
+            filePath: null,
+            serviceName: svc.serviceName,
+            sslMode: 'prefer',
+            environment: 'local',
+            readOnly: false,
+            connectTimeoutSecs: 10,
+            sshTunnel: null,
+            color: null,
+          };
+          try {
+            await api.saveConnection(newProfile);
+            added = true;
+          } catch {
+            // ignore
+          }
+        }
+      }
+      if (added) {
+        current = await api.listConnections();
+        set({ connections: current });
+      }
+    } catch {
+      set({ loadingServices: false });
+    }
+  },
+
+  controlService: async (serviceName, action) => {
+    set({ controllingService: serviceName });
+    try {
+      const msg = await api.controlLocalService(serviceName, action);
+      get().pushToast('success', msg);
+      // Give OS service manager a moment to transition state, then refresh
+      await new Promise((r) => setTimeout(r, 1200));
+      await get().refreshLocalServices();
+    } catch (e) {
+      get().pushToast('error', (e as Error).message);
+    } finally {
+      set({ controllingService: null });
     }
   },
 
@@ -193,7 +307,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   saveConnection: async (profile) => {
     const saved = await api.saveConnection(profile);
-    await get().loadConnections();
+    const list = await api.listConnections();
+    set({ connections: list });
     get().pushToast('success', `Saved connection "${saved.name}"`);
     return saved;
   },
@@ -209,14 +324,25 @@ export const useAppStore = create<AppState>((set, get) => ({
         autocomplete: null,
       });
     }
-    await get().loadConnections();
+    const list = await api.listConnections();
+    set({ connections: list });
     get().pushToast('info', 'Connection deleted');
   },
 
-  connectToServer: async (connectionId, database) => {
+  connectToServer: async (
+    connectionId,
+    database,
+    passwordOverride = null,
+    savePassword = false
+  ) => {
+    const profile = get().connections.find((c) => c.id === connectionId);
     set({ connectingId: connectionId });
     try {
-      const resp = await api.connect(connectionId, database);
+      const resp = await api.connect(connectionId, database, passwordOverride, savePassword);
+      if (savePassword) {
+        const list = await api.listConnections();
+        set({ connections: list });
+      }
       try {
         localStorage.setItem(
           LAST_SESSION_KEY,
@@ -231,26 +357,54 @@ export const useAppStore = create<AppState>((set, get) => ({
         databases: resp.databases,
         connectionMeta: { ...s.connectionMeta, [connectionId]: resp },
         connectingId: null,
+        passwordPrompt: null,
       }));
       await get().refreshSchemas();
 
       const existingTabs = get().tabs.filter((t) => t.connectionId === connectionId);
       if (existingTabs.length === 0) {
+        const engine = profile?.engine ?? 'postgres';
+        const sampleSql =
+          engine === 'sqlite'
+            ? `-- Connected to SQLite: ${resp.database}\n-- Press Ctrl+Enter / Cmd+Enter to execute\nSELECT sqlite_version() AS version, name, type FROM sqlite_master WHERE type IN ('table', 'view');`
+            : engine === 'mysql'
+            ? `-- Connected to MySQL: ${resp.database}\n-- Press Ctrl+Enter / Cmd+Enter to execute\nSELECT VERSION() AS version, DATABASE() AS current_db, NOW();`
+            : `-- Connected to ${resp.database} (${resp.serverVersion.split(' ').slice(0, 2).join(' ')})\n-- Press Ctrl+Enter / Cmd+Enter to execute\nSELECT current_database(), current_user, now();`;
+
         get().openTab({
           type: 'query',
           title: `Query 1`,
           connectionId,
           database: resp.database,
-          initialSql: `-- Connected to ${resp.database} (${resp.serverVersion.split(' ').slice(0, 2).join(' ')})\n-- Press Ctrl+Enter / Cmd+Enter to execute\nSELECT current_database(), current_user, now();`,
+          initialSql: sampleSql,
         });
       }
       get().pushToast('success', `Connected to ${resp.database}`);
     } catch (e) {
+      const msg = (e as Error).message;
       set({ connectingId: null });
-      get().pushToast('error', (e as Error).message);
+      if (profile && (profile.engine ?? 'postgres') !== 'sqlite' && isAuthFailure(msg)) {
+        set({
+          passwordPrompt: {
+            connection: profile,
+            database,
+            error: passwordOverride !== null ? msg : undefined,
+          },
+        });
+        return;
+      }
+      get().pushToast('error', msg);
       throw e;
     }
   },
+
+  submitPasswordPrompt: async (password, savePassword) => {
+    const prompt = get().passwordPrompt;
+    if (!prompt) return;
+    await get().connectToServer(prompt.connection.id, prompt.database, password, savePassword);
+  },
+
+  closePasswordPrompt: () => set({ passwordPrompt: null }),
 
   disconnectServer: async (connectionId) => {
     await api.disconnect(connectionId);
@@ -300,7 +454,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   openTab: (tab) => {
     const state = get();
-    // Deduplicate singleton tabs (table-data, table-structure, dashboard, erd, admin)
     if (tab.type !== 'query') {
       const existing = state.tabs.find(
         (t) =>

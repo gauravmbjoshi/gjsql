@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, Plus, Trash2, X } from 'lucide-react';
 import { api } from '../api/client';
 import { useAppStore } from '../store/useAppStore';
+import type { DbEngine } from '../types/pg';
 
 interface DraftCol {
   id: string;
@@ -13,28 +14,74 @@ interface DraftCol {
   defaultVal: string;
 }
 
-const PG_TYPES = [
-  'SERIAL',
-  'BIGSERIAL',
-  'UUID',
-  'INTEGER',
-  'BIGINT',
-  'TEXT',
-  'VARCHAR(255)',
-  'BOOLEAN',
-  'NUMERIC(12,2)',
-  'DOUBLE PRECISION',
-  'JSONB',
-  'TIMESTAMPTZ',
-  'DATE',
-  'TEXT[]',
-];
+const ENGINE_TYPES: Record<DbEngine, string[]> = {
+  postgres: [
+    'SERIAL',
+    'BIGSERIAL',
+    'UUID',
+    'INTEGER',
+    'BIGINT',
+    'TEXT',
+    'VARCHAR(255)',
+    'BOOLEAN',
+    'NUMERIC(12,2)',
+    'DOUBLE PRECISION',
+    'JSONB',
+    'TIMESTAMPTZ',
+    'DATE',
+    'TEXT[]',
+  ],
+  mysql: [
+    'BIGINT AUTO_INCREMENT',
+    'INT',
+    'VARCHAR(255)',
+    'TEXT',
+    'BOOLEAN',
+    'DECIMAL(12,2)',
+    'DOUBLE',
+    'JSON',
+    'TIMESTAMP',
+    'DATE',
+  ],
+  sqlite: [
+    'INTEGER',
+    'TEXT',
+    'REAL',
+    'BLOB',
+    'NUMERIC',
+    'BOOLEAN',
+    'DATETIME',
+  ],
+};
+
+function defaultColumnsForEngine(engine: DbEngine): DraftCol[] {
+  if (engine === 'sqlite') {
+    return [
+      { id: '1', name: 'id', dataType: 'INTEGER', isPk: true, notNull: true, isUnique: false, defaultVal: '' },
+      { id: '2', name: 'name', dataType: 'TEXT', isPk: false, notNull: true, isUnique: false, defaultVal: '' },
+      { id: '3', name: 'created_at', dataType: 'DATETIME', isPk: false, notNull: true, isUnique: false, defaultVal: 'CURRENT_TIMESTAMP' },
+    ];
+  }
+  if (engine === 'mysql') {
+    return [
+      { id: '1', name: 'id', dataType: 'BIGINT AUTO_INCREMENT', isPk: true, notNull: true, isUnique: false, defaultVal: '' },
+      { id: '2', name: 'name', dataType: 'VARCHAR(255)', isPk: false, notNull: true, isUnique: false, defaultVal: '' },
+      { id: '3', name: 'created_at', dataType: 'TIMESTAMP', isPk: false, notNull: true, isUnique: false, defaultVal: 'CURRENT_TIMESTAMP' },
+    ];
+  }
+  return [
+    { id: '1', name: 'id', dataType: 'BIGSERIAL', isPk: true, notNull: true, isUnique: false, defaultVal: '' },
+    { id: '2', name: 'name', dataType: 'TEXT', isPk: false, notNull: true, isUnique: false, defaultVal: '' },
+    { id: '3', name: 'created_at', dataType: 'TIMESTAMPTZ', isPk: false, notNull: true, isUnique: false, defaultVal: 'now()' },
+  ];
+}
 
 export const CreateTableModal: React.FC = () => {
   const {
     showCreateTableModal,
     createTableSchema,
     closeCreateTableModal,
+    connections,
     activeConnectionId,
     activeDatabase,
     schemas,
@@ -42,32 +89,49 @@ export const CreateTableModal: React.FC = () => {
     pushToast,
   } = useAppStore();
 
+  const activeEngine: DbEngine =
+    connections.find((c) => c.id === activeConnectionId)?.engine ?? 'postgres';
+  const availableTypes = ENGINE_TYPES[activeEngine];
+
   const [schema, setSchema] = useState(createTableSchema || 'public');
   const [tableName, setTableName] = useState('');
-  const [columns, setColumns] = useState<DraftCol[]>([
-    { id: '1', name: 'id', dataType: 'BIGSERIAL', isPk: true, notNull: true, isUnique: false, defaultVal: '' },
-    { id: '2', name: 'name', dataType: 'TEXT', isPk: false, notNull: true, isUnique: false, defaultVal: '' },
-    { id: '3', name: 'created_at', dataType: 'TIMESTAMPTZ', isPk: false, notNull: true, isUnique: false, defaultVal: 'now()' },
-  ]);
+  const [columns, setColumns] = useState<DraftCol[]>(() => defaultColumnsForEngine(activeEngine));
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!showCreateTableModal) return;
+    const defaultSchema =
+      activeEngine === 'sqlite'
+        ? 'main'
+        : schemas.some((s) => s.name === createTableSchema)
+          ? createTableSchema
+          : (schemas[0]?.name ?? (activeEngine === 'mysql' ? activeDatabase || 'mysql' : 'public'));
+    setSchema(defaultSchema);
+    setColumns(defaultColumnsForEngine(activeEngine));
+  }, [showCreateTableModal, createTableSchema, activeEngine]);
 
   const ddlPreview = useMemo(() => {
     const tbl = tableName.trim() || 'new_table';
+    const quote = (ident: string) =>
+      activeEngine === 'mysql' ? `\`${ident}\`` : `"${ident}"`;
+
     const colLines = columns
       .filter((c) => c.name.trim())
       .map((c) => {
-        let s = `    "${c.name.trim()}" ${c.dataType}`;
+        let s = `    ${quote(c.name.trim())} ${c.dataType}`;
         if (c.notNull && !c.isPk) s += ' NOT NULL';
         if (c.isUnique && !c.isPk) s += ' UNIQUE';
         if (c.defaultVal.trim()) s += ` DEFAULT ${c.defaultVal.trim()}`;
         return s;
       });
-    const pks = columns.filter((c) => c.isPk && c.name.trim()).map((c) => `"${c.name.trim()}"`);
+    const pks = columns.filter((c) => c.isPk && c.name.trim()).map((c) => quote(c.name.trim()));
     if (pks.length > 0) {
       colLines.push(`    PRIMARY KEY (${pks.join(', ')})`);
     }
-    return `CREATE TABLE "${schema}"."${tbl}" (\n${colLines.join(',\n')}\n);`;
-  }, [schema, tableName, columns]);
+    const qualifiedTable =
+      activeEngine === 'sqlite' ? quote(tbl) : `${quote(schema)}.${quote(tbl)}`;
+    return `CREATE TABLE ${qualifiedTable} (\n${colLines.join(',\n')}\n);`;
+  }, [schema, tableName, columns, activeEngine]);
 
   if (!showCreateTableModal) return null;
 
@@ -79,7 +143,8 @@ export const CreateTableModal: React.FC = () => {
     setSubmitting(true);
     try {
       await api.executeSql(activeConnectionId, activeDatabase, ddlPreview);
-      pushToast('success', `Created table ${schema}.${tableName}`);
+      const label = activeEngine === 'sqlite' ? tableName : `${schema}.${tableName}`;
+      pushToast('success', `Created table ${label}`);
       await refreshSchemas();
       setTableName('');
       closeCreateTableModal();
@@ -111,8 +176,9 @@ export const CreateTableModal: React.FC = () => {
               <label className="block text-[11px] text-slate-500 mb-1">Schema</label>
               <select
                 value={schema}
+                disabled={activeEngine === 'sqlite'}
                 onChange={(e) => setSchema(e.target.value)}
-                className="w-full h-8 px-2.5 rounded text-xs font-mono bg-slate-50 dark:bg-[#0b0e14] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                className="w-full h-8 px-2.5 rounded text-xs font-mono bg-slate-50 dark:bg-[#0b0e14] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 disabled:opacity-60"
               >
                 {schemas.map((s) => (
                   <option key={s.name} value={s.name}>
@@ -181,7 +247,7 @@ export const CreateTableModal: React.FC = () => {
                   }
                   className="col-span-3 h-7 px-2 rounded text-xs font-mono bg-slate-50 dark:bg-[#0b0e14] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                 >
-                  {PG_TYPES.map((t) => (
+                  {availableTypes.map((t) => (
                     <option key={t} value={t}>
                       {t}
                     </option>

@@ -1,5 +1,21 @@
 export type SslMode = 'disable' | 'prefer' | 'require';
 export type EnvironmentTag = 'local' | 'development' | 'staging' | 'production';
+export type DbEngine = 'postgres' | 'mysql' | 'sqlite';
+
+export interface LocalServiceInfo {
+  id: string;
+  serviceName: string;
+  displayName: string;
+  engine: DbEngine;
+  version?: string | null;
+  status: 'running' | 'stopped' | 'unknown';
+  host: string;
+  port: number;
+  defaultUser: string;
+  defaultDatabase: string;
+  dataDir?: string | null;
+  canControl: boolean;
+}
 
 export interface SshTunnelConfig {
   enabled: boolean;
@@ -13,11 +29,14 @@ export interface ConnectionProfile {
   id: string;
   name: string;
   group: string;
+  engine?: DbEngine;
   host: string;
   port: number;
   database: string;
   username: string;
   password: string;
+  filePath?: string | null;
+  serviceName?: string | null;
   sslMode: SslMode;
   environment: EnvironmentTag;
   readOnly: boolean;

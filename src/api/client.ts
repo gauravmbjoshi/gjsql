@@ -9,6 +9,7 @@ import type {
   ErdGraph,
   ExplainResult,
   ExtensionInfo,
+  LocalServiceInfo,
   PgBinariesStatus,
   PgErrorPayload,
   QueryHistoryEntry,
@@ -85,6 +86,9 @@ async function callBackend<T>(
 }
 
 export const api = {
+  discoverLocalServices: () => callBackend<LocalServiceInfo[]>('discover_local_services'),
+  controlLocalService: (serviceName: string, action: 'start' | 'stop' | 'restart') =>
+    callBackend<string>('control_local_service', { serviceName, action }),
   listConnections: () => callBackend<ConnectionProfile[]>('list_connections'),
   saveConnection: (profile: ConnectionProfile) =>
     callBackend<ConnectionProfile>('save_connection', profile as unknown as Record<string, unknown>, {
@@ -98,8 +102,18 @@ export const api = {
       profile as unknown as Record<string, unknown>,
       { profile }
     ),
-  connect: (connectionId: string, database?: string) =>
-    callBackend<ConnectResponse>('connect', { connectionId, database: database ?? null }),
+  connect: (
+    connectionId: string,
+    database?: string,
+    passwordOverride?: string | null,
+    savePassword = false
+  ) =>
+    callBackend<ConnectResponse>('connect', {
+      connectionId,
+      database: database ?? null,
+      passwordOverride: passwordOverride ?? null,
+      savePassword,
+    }),
   disconnect: (id: string) => callBackend<boolean>('disconnect', { id }),
   listDatabases: (connectionId: string, database: string) =>
     callBackend<DatabaseInfo[]>('list_databases', { connectionId, database }),

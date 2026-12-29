@@ -93,6 +93,9 @@ export const TitleBar: React.FC = () => {
           <span className="font-semibold tracking-tight text-[13px] text-slate-900 dark:text-slate-100">
             GJSQL
           </span>
+          <span className="text-[10px] font-mono px-1 py-0.2 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-500">
+            v1.2
+          </span>
         </div>
 
         {activeConn && activeDatabase ? (
@@ -141,7 +144,7 @@ export const TitleBar: React.FC = () => {
 
             {meta && (
               <span className="hidden xl:inline text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
-                PG {meta.serverVersion.match(/PostgreSQL\s+([\d.]+)/)?.[1] ?? ''}
+                {meta.serverVersion.match(/(PostgreSQL|MySQL|SQLite)\s+([\d.]+)/)?.[0] ?? ''}
               </span>
             )}
           </div>
@@ -151,7 +154,7 @@ export const TitleBar: React.FC = () => {
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-sky-500/15 text-sky-400 hover:bg-sky-500/25 border border-sky-500/30 transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            Connect to PostgreSQL
+            Connect Database
           </button>
         )}
       </div>
@@ -192,21 +195,23 @@ export const TitleBar: React.FC = () => {
               <span className="hidden lg:inline">New Table</span>
             </button>
 
-            <button
-              onClick={() =>
-                openTab({
-                  type: 'dashboard',
-                  title: `Dashboard (${activeDatabase})`,
-                  connectionId: activeConnectionId,
-                  database: activeDatabase,
-                })
-              }
-              title="Live Server Dashboard & Activity Monitor"
-              className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              <Activity className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="hidden lg:inline">Monitor</span>
-            </button>
+            {(activeConn?.engine ?? 'postgres') === 'postgres' && (
+              <button
+                onClick={() =>
+                  openTab({
+                    type: 'dashboard',
+                    title: `Dashboard (${activeDatabase})`,
+                    connectionId: activeConnectionId,
+                    database: activeDatabase,
+                  })
+                }
+                title="Live Server Dashboard & Activity Monitor"
+                className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <Activity className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden lg:inline">Monitor</span>
+              </button>
+            )}
 
             <button
               onClick={() =>
@@ -224,21 +229,23 @@ export const TitleBar: React.FC = () => {
               <span className="hidden lg:inline">ERD</span>
             </button>
 
-            <button
-              onClick={() =>
-                openTab({
-                  type: 'admin',
-                  title: `Admin (${activeDatabase})`,
-                  connectionId: activeConnectionId,
-                  database: activeDatabase,
-                })
-              }
-              title="Roles, Extensions, Maintenance & pg_dump Backup"
-              className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              <Wrench className="w-3.5 h-3.5 text-amber-400" />
-              <span className="hidden lg:inline">Admin</span>
-            </button>
+            {(activeConn?.engine ?? 'postgres') === 'postgres' && (
+              <button
+                onClick={() =>
+                  openTab({
+                    type: 'admin',
+                    title: `Admin (${activeDatabase})`,
+                    connectionId: activeConnectionId,
+                    database: activeDatabase,
+                  })
+                }
+                title="Roles, Extensions, Maintenance & pg_dump Backup"
+                className="inline-flex items-center gap-1 h-7 px-2 rounded-md text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <Wrench className="w-3.5 h-3.5 text-amber-400" />
+                <span className="hidden lg:inline">Admin</span>
+              </button>
+            )}
           </>
         )}
 

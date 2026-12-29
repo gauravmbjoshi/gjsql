@@ -53,6 +53,16 @@ struct UriReq {
 struct ConnectReq {
     connection_id: String,
     database: Option<String>,
+    password_override: Option<String>,
+    #[serde(default)]
+    save_password: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ControlServiceReq {
+    service_name: String,
+    action: String,
 }
 
 #[derive(Deserialize)]
@@ -208,8 +218,13 @@ async fn connect(
     Json(req): Json<ConnectReq>,
 ) -> ApiRes<ConnectResponse> {
     Ok(Json(
-        e.connect(&req.connection_id, req.database.as_deref())
-            .await?,
+        e.connect(
+            &req.connection_id,
+            req.database.as_deref(),
+            req.password_override,
+            req.save_password,
+        )
+        .await?,
     ))
 }
 
@@ -483,6 +498,25 @@ async fn delete_saved_query(
     Ok(Json(true))
 }
 
+async fn discover_local_services(State(e): State<PgForgeEngine>) -> ApiRes<Vec<LocalServiceInfo>> {
+    let list = tokio::task::spawn_blocking(move || e.discover_local_services())
+        .await
+        .map_err(|err| PgForgeError::ProcessError(err.to_string()))?;
+    Ok(Json(list))
+}
+
+async fn control_local_service(
+    State(e): State<PgForgeEngine>,
+    Json(req): Json<ControlServiceReq>,
+) -> ApiRes<String> {
+    let msg = tokio::task::spawn_blocking(move || {
+        e.control_local_service(&req.service_name, &req.action)
+    })
+    .await
+    .map_err(|err| PgForgeError::ProcessError(err.to_string()))??;
+    Ok(Json(msg))
+}
+
 #[tokio::main]
 async fn main() {
     let engine = PgForgeEngine::new();
@@ -493,6 +527,8 @@ async fn main() {
 
     let api = Router::new()
         .route("/health", get(health))
+        .route("/discover_local_services", post(discover_local_services))
+        .route("/control_local_service", post(control_local_service))
         .route("/list_connections", post(list_connections))
         .route("/save_connection", post(save_connection))
         .route("/delete_connection", post(delete_connection))

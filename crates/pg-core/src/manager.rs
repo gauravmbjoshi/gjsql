@@ -71,6 +71,8 @@ pub struct ConnectionManager {
     clients: RwLock<HashMap<(String, String), Arc<ActiveClient>>>,
     /// Keyed by query_id for in-flight query cancellation
     cancel_tokens: RwLock<HashMap<String, CancelToken>>,
+    /// In-memory session passwords when user enters password once without saving to disk
+    session_passwords: std::sync::RwLock<HashMap<String, String>>,
 }
 
 impl ConnectionManager {
@@ -79,15 +81,30 @@ impl ConnectionManager {
             store,
             clients: RwLock::new(HashMap::new()),
             cancel_tokens: RwLock::new(HashMap::new()),
+            session_passwords: std::sync::RwLock::new(HashMap::new()),
+        }
+    }
+
+    pub fn set_session_password(&self, connection_id: &str, password: String) {
+        if let Ok(mut guard) = self.session_passwords.write() {
+            guard.insert(connection_id.to_string(), password);
         }
     }
 
     pub fn get_profile(&self, connection_id: &str) -> PgResult<ConnectionProfile> {
         let profiles = self.store.load_connections()?;
-        profiles
+        let mut profile = profiles
             .into_iter()
             .find(|c| c.id == connection_id)
-            .ok_or_else(|| PgForgeError::ConnectionNotFound(connection_id.to_string()))
+            .ok_or_else(|| PgForgeError::ConnectionNotFound(connection_id.to_string()))?;
+        if profile.password.is_empty() {
+            if let Ok(guard) = self.session_passwords.read() {
+                if let Some(pw) = guard.get(connection_id) {
+                    profile.password = pw.clone();
+                }
+            }
+        }
+        Ok(profile)
     }
 
     fn build_pg_config(profile: &ConnectionProfile, db_override: Option<&str>) -> Config {
@@ -360,27 +377,69 @@ pub fn quote_literal(val: &str) -> String {
 }
 
 pub fn parse_connection_uri(uri: &str) -> PgResult<ConnectionProfile> {
-    let parsed = url::Url::parse(uri)
-        .map_err(|e| PgForgeError::InvalidInput(format!("Invalid PostgreSQL URI: {e}")))?;
-    if parsed.scheme() != "postgres" && parsed.scheme() != "postgresql" {
-        return Err(PgForgeError::InvalidInput(
-            "URI must start with postgres:// or postgresql://".to_string(),
-        ));
+    let trimmed = uri.trim();
+    if trimmed.starts_with("sqlite://") || trimmed.ends_with(".db") || trimmed.ends_with(".sqlite") || trimmed.ends_with(".sqlite3") {
+        let path = trimmed.trim_start_matches("sqlite://").to_string();
+        let name = std::path::Path::new(&path)
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "SQLite DB".to_string());
+        return Ok(ConnectionProfile {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: name.clone(),
+            group: "SQLite".to_string(),
+            engine: crate::types::DbEngine::Sqlite,
+            host: "local".to_string(),
+            port: 0,
+            database: name,
+            username: "local".to_string(),
+            password: String::new(),
+            file_path: Some(path),
+            service_name: None,
+            ssl_mode: SslMode::Disable,
+            environment: crate::types::EnvironmentTag::Local,
+            read_only: false,
+            connect_timeout_secs: 10,
+            ssh_tunnel: None,
+            color: None,
+        });
     }
+
+    let parsed = url::Url::parse(trimmed)
+        .map_err(|e| PgForgeError::InvalidInput(format!("Invalid database URI: {e}")))?;
+
+    let engine = match parsed.scheme() {
+        "postgres" | "postgresql" => crate::types::DbEngine::Postgres,
+        "mysql" | "mariadb" => crate::types::DbEngine::Mysql,
+        _ => {
+            return Err(PgForgeError::InvalidInput(
+                "URI must start with postgres://, mysql://, mariadb://, or sqlite://".to_string(),
+            ));
+        }
+    };
+
     let host = parsed.host_str().unwrap_or("localhost").to_string();
-    let port = parsed.port().unwrap_or(5432);
+    let default_port = match engine {
+        crate::types::DbEngine::Mysql => 3306,
+        _ => 5432,
+    };
+    let port = parsed.port().unwrap_or(default_port);
+    let default_user = match engine {
+        crate::types::DbEngine::Mysql => "root",
+        _ => "postgres",
+    };
     let username = if parsed.username().is_empty() {
-        "postgres".to_string()
+        default_user.to_string()
     } else {
         parsed.username().to_string()
     };
     let password = parsed.password().unwrap_or("").to_string();
-    let database = parsed
-        .path()
-        .trim_start_matches('/')
-        .to_string();
+    let database = parsed.path().trim_start_matches('/').to_string();
     let database = if database.is_empty() {
-        "postgres".to_string()
+        match engine {
+            crate::types::DbEngine::Mysql => "mysql".to_string(),
+            _ => "postgres".to_string(),
+        }
     } else {
         database
     };
@@ -400,11 +459,14 @@ pub fn parse_connection_uri(uri: &str) -> PgResult<ConnectionProfile> {
         id: uuid::Uuid::new_v4().to_string(),
         name: format!("{database}@{host}"),
         group: "Default".to_string(),
+        engine,
         host,
         port,
         database,
         username,
         password,
+        file_path: None,
+        service_name: None,
         ssl_mode,
         environment: crate::types::EnvironmentTag::Local,
         read_only: false,

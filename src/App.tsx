@@ -17,6 +17,7 @@ import { ConnectionModal } from './components/ConnectionModal';
 import { CreateTableModal } from './components/CreateTableModal';
 import { DashboardTab } from './components/DashboardTab';
 import { ErdCanvas } from './components/ErdCanvas';
+import { PasswordPromptModal } from './components/PasswordPromptModal';
 import { QueryEditorTab } from './components/QueryEditorTab';
 import { SidebarExplorer } from './components/SidebarExplorer';
 import { TableDataTab } from './components/TableDataTab';
@@ -155,12 +156,12 @@ export default function App() {
                   <Database className="w-7 h-7 text-sky-400" />
                 </div>
                 <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-                  GJSQL Studio
+                  GJSQL Studio <span className="text-xs font-mono text-sky-400 ml-1">v1.2</span>
                 </h1>
                 <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mt-1.5 leading-relaxed">
-                  Native Rust-powered PostgreSQL workbench for Windows, macOS, and Linux. Instant
-                  catalog browsing, 60fps virtualized data grids, visual EXPLAIN ANALYZE, live
-                  monitoring, and interactive ER diagrams — without Electron or Python lag.
+                  Native Rust-powered relational SQL studio for PostgreSQL, MySQL / MariaDB, and
+                  SQLite. Auto-detects local database services with Start/Stop controls, 60fps
+                  virtualized data grids, visual EXPLAIN, and interactive ERDs.
                 </p>
 
                 <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
@@ -271,6 +272,7 @@ export default function App() {
 
       {/* Modals */}
       <ConnectionModal />
+      <PasswordPromptModal />
       <CommandPalette />
       <CreateTableModal />
 

@@ -43,8 +43,17 @@ async fn connect(
     engine: State<'_, PgForgeEngine>,
     connection_id: String,
     database: Option<String>,
+    password_override: Option<String>,
+    save_password: Option<bool>,
 ) -> CmdRes<ConnectResponse> {
-    engine.connect(&connection_id, database.as_deref()).await
+    engine
+        .connect(
+            &connection_id,
+            database.as_deref(),
+            password_override,
+            save_password.unwrap_or(false),
+        )
+        .await
 }
 
 #[tauri::command]
@@ -345,11 +354,33 @@ fn delete_saved_query(engine: State<'_, PgForgeEngine>, id: String) -> CmdRes<bo
     Ok(true)
 }
 
+#[tauri::command]
+async fn discover_local_services(engine: State<'_, PgForgeEngine>) -> CmdRes<Vec<LocalServiceInfo>> {
+    let eng = engine.inner().clone();
+    tokio::task::spawn_blocking(move || eng.discover_local_services())
+        .await
+        .map_err(|e| PgForgeError::ProcessError(e.to_string()))
+}
+
+#[tauri::command]
+async fn control_local_service(
+    engine: State<'_, PgForgeEngine>,
+    service_name: String,
+    action: String,
+) -> CmdRes<String> {
+    let eng = engine.inner().clone();
+    tokio::task::spawn_blocking(move || eng.control_local_service(&service_name, &action))
+        .await
+        .map_err(|e| PgForgeError::ProcessError(e.to_string()))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(PgForgeEngine::new())
         .invoke_handler(tauri::generate_handler![
+            discover_local_services,
+            control_local_service,
             list_connections,
             save_connection,
             delete_connection,
