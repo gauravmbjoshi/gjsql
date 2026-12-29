@@ -50,6 +50,9 @@ export const QueryEditorTab: React.FC<QueryEditorTabProps> = ({
   const [bottomTab, setBottomTab] = useState<'data' | 'explain' | 'messages' | 'history'>('data');
   const [historyList, setHistoryList] = useState<QueryHistoryEntry[]>([]);
   const [editorHeightPct, setEditorHeightPct] = useState(44);
+  const [showSavePopover, setShowSavePopover] = useState(false);
+  const [saveName, setSaveName] = useState('Daily Query');
+  const saveInputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const getSqlToRun = () => {
@@ -266,26 +269,77 @@ export const QueryEditorTab: React.FC<QueryEditorTabProps> = ({
             Format
           </button>
 
-          <button
-            onClick={() => {
-              const currentSql = viewRef.current?.state.doc.toString().trim() ?? sqlContentRef.current.trim();
-              if (!currentSql) {
-                pushToast('info', 'Write a SQL query before saving');
-                return;
-              }
-              const name = window.prompt('Save query as:', 'Daily Query');
-              if (name && name.trim()) {
-                void saveQuerySnippet(name.trim(), currentSql);
-              }
-            }}
-            className="inline-flex items-center gap-1 h-6.5 px-2.5 rounded text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-          >
-            <BookmarkPlus className="w-3.5 h-3.5 text-violet-400" />
-            Save
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                const currentSql =
+                  viewRef.current?.state.doc.toString().trim() ?? sqlContentRef.current.trim();
+                if (!currentSql) {
+                  pushToast('info', 'Write a SQL query before saving');
+                  return;
+                }
+                setSaveName('Daily Query');
+                setShowSavePopover((v) => !v);
+                setTimeout(() => saveInputRef.current?.select(), 20);
+              }}
+              className="inline-flex items-center gap-1 h-6.5 px-2.5 rounded text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <BookmarkPlus className="w-3.5 h-3.5 text-violet-400" />
+              Save
+            </button>
+            {showSavePopover && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const currentSql =
+                    viewRef.current?.state.doc.toString().trim() ?? sqlContentRef.current.trim();
+                  const trimmed = saveName.trim();
+                  if (!trimmed || !currentSql) return;
+                  void saveQuerySnippet(trimmed, currentSql);
+                  setShowSavePopover(false);
+                }}
+                className="absolute left-0 top-full mt-1.5 z-40 w-64 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#11161f] shadow-xl flex flex-col gap-2"
+              >
+                <label className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Save query as
+                </label>
+                <input
+                  ref={saveInputRef}
+                  autoFocus
+                  type="text"
+                  value={saveName}
+                  onChange={(e) => setSaveName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setShowSavePopover(false);
+                  }}
+                  placeholder="Query name..."
+                  className="w-full h-7 px-2 rounded text-xs bg-slate-50 dark:bg-[#0b0e14] border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-violet-500"
+                />
+                <div className="flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowSavePopover(false)}
+                    className="h-6 px-2 rounded text-[11px] text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="h-6 px-2.5 rounded text-[11px] font-medium bg-violet-600 hover:bg-violet-500 text-white cursor-pointer"
+                  >
+                    Save
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         </div>
 
         <div className="flex items-center gap-3 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+          <span className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-[10px]">
+            db: {database}
+          </span>
           {running && (
             <span className="inline-flex items-center gap-1.5 text-sky-400">
               <Loader2 className="w-3 h-3 animate-spin" />

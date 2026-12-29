@@ -156,7 +156,7 @@ export default function App() {
                   <Database className="w-7 h-7 text-sky-400" />
                 </div>
                 <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-                  GJSQL Studio <span className="text-xs font-mono text-sky-400 ml-1">v1.2</span>
+                  GJSQL Studio <span className="text-xs font-mono text-sky-400 ml-1">v1.2.1</span>
                 </h1>
                 <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mt-1.5 leading-relaxed">
                   Native Rust-powered relational SQL studio for PostgreSQL, MySQL / MariaDB, and

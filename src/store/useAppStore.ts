@@ -426,8 +426,16 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   switchDatabase: async (database) => {
     const cid = get().activeConnectionId;
+    const prevDb = get().activeDatabase;
     if (!cid) return;
     await get().connectToServer(cid, database);
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.type === 'query' && t.connectionId === cid && (!prevDb || t.database === prevDb)
+          ? { ...t, database }
+          : t
+      ),
+    }));
   },
 
   refreshSchemas: async () => {

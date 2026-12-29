@@ -94,7 +94,7 @@ export const TitleBar: React.FC = () => {
             GJSQL
           </span>
           <span className="text-[10px] font-mono px-1 py-0.2 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-500">
-            v1.2
+            v1.2.1
           </span>
         </div>
 

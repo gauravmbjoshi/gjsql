@@ -402,19 +402,17 @@ const KpiCard: React.FC<{
       <div className="text-base font-mono font-semibold text-slate-900 dark:text-slate-100 truncate">
         {value}
       </div>
-      <div className="flex items-end justify-between gap-2">
-        <span className="text-[10px] font-mono text-slate-500 truncate">{sub}</span>
-        <svg viewBox="0 0 100 28" className="w-20 h-6 shrink-0">
-          <polyline
-            fill="none"
-            stroke={color}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            points={pts}
-          />
-        </svg>
-      </div>
+      <div className="text-[10px] font-mono text-slate-500 break-words leading-snug">{sub}</div>
+      <svg viewBox="0 0 100 28" preserveAspectRatio="none" className="w-full h-6">
+        <polyline
+          fill="none"
+          stroke={color}
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          points={pts}
+        />
+      </svg>
     </div>
   );
 };

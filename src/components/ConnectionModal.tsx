@@ -351,7 +351,7 @@ export const ConnectionModal: React.FC = () => {
                     type="password"
                     value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}
-                    placeholder="(leave blank to prompt)"
+                    placeholder="Optional (prompts)"
                     className="w-full h-8 px-2.5 rounded-md text-xs font-mono bg-slate-50 dark:bg-[#0b0e14] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500"
                   />
                 </div>
